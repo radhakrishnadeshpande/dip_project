@@ -1,0 +1,13 @@
+# Core numerical and scientific stack
+numpy>=1.24.0
+scipy>=1.11.0
+
+# Image processing libraries
+opencv-python>=4.9.0
+scikit-image>=0.23.0
+
+# Visualization and plotting
+matplotlib>=3.8.0
+
+# Optional (if you later want to add ellipse fitting or model-based background subtraction)
+astropy>=6.0.0
