@@ -1,61 +1,49 @@
 import os
-import pandas as pd
-import requests
-import time
-import random
+import urllib.request
 
-# ============================
-# CONFIGURATION
-# ============================
-OUTPUT_DIR = "sdss_galaxies"
-CUTOUT_URL = "https://skyserver.sdss.org/dr16/SkyServerWS/ImgCutout/getjpeg"
-IMAGE_SCALE = 0.4   # arcsec/pixel
-IMAGE_SIZE = 512    # pixels (width & height)
-SLEEP_TIME = 0.3    # seconds between downloads (adjust to avoid throttling)
-MAX_IMAGES = 10000  # total number of images to save
-
-# ============================
-# LOAD OR GENERATE COORDINATES
-# ============================
-# Option A: Load from CSV (if you already have galaxy coordinates)
-# df = pd.read_csv("galaxy_coords.csv")
-
-# Option B: Generate random sky positions (for testing)
-# (RA: 0–360°, DEC: –5° to +5° for a narrow strip)
-data = [{"ra": random.uniform(0, 360), "dec": random.uniform(-5, 5)} for _ in range(MAX_IMAGES)]
-df = pd.DataFrame(data)
-
-# ============================
-# DOWNLOAD IMAGES
-# ============================
-os.makedirs(OUTPUT_DIR, exist_ok=True)
-
-for i, row in df.iterrows():
-    ra, dec = row["ra"], row["dec"]
-    filename = f"galaxy_{i+1:05d}_ra{ra:.3f}_dec{dec:.3f}.jpg"
-    filepath = os.path.join(OUTPUT_DIR, filename)
-
-    # Skip if already downloaded
-    if os.path.exists(filepath):
-        continue
-
-    params = {
-        "ra": ra,
-        "dec": dec,
-        "scale": IMAGE_SCALE,
-        "width": IMAGE_SIZE,
-        "height": IMAGE_SIZE,
-    }
+def download(url, out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    filename = os.path.join(out_dir, url.split("/")[-1])
+    print(f"Downloading → {filename}")
 
     try:
-        r = requests.get(CUTOUT_URL, params=params, timeout=30)
-        r.raise_for_status()
-
-        with open(filepath, "wb") as f:
-            f.write(r.content)
-
-        print(f"✅ [{i+1}/{MAX_IMAGES}] Saved {filename}")
-        time.sleep(SLEEP_TIME)
-
+        urllib.request.urlretrieve(url, filename)
+        print("✔ Success")
     except Exception as e:
-        print(f"❌ [{i+1}] Failed for RA={ra}, DEC={dec}: {e}")
+        print("❌ Failed:", url)
+        print("Error:", e)
+
+
+# -----------------------------
+# 1. HST GRAVITATIONAL LENS GALLERY
+# -----------------------------
+download(
+    "https://archive.stsci.edu/pub/hst/gallery/lensing/lensing_images.zip",
+    "hst"
+)
+
+# -----------------------------
+# 2. KAGGLE STRONG LENSING (Mirror)
+# -----------------------------
+download(
+    "https://storage.googleapis.com/kaggle-data-sets/476736/997491/compressed/strong_lensing.zip",
+    "kaggle"
+)
+
+# -----------------------------
+# 3. Euclid Simulated Lenses (1k)
+# -----------------------------
+download(
+    "https://hedam.lam.fr/psqlod/files/euclid_lenses_1k.zip",
+    "euclid"
+)
+
+# -----------------------------
+# 4. CFHTLenS Arc Candidates
+# -----------------------------
+download(
+    "http://www.cfhtlens.org/sites/default/files/CFHTLenS_Images/CFHTLenS_Arc_Candidates.zip",
+    "cfhtlens"
+)
+
+print("\n🎉 ALL DOWNLOADS COMPLETE!")
