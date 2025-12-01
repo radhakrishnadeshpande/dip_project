@@ -18,6 +18,7 @@ from skimage.feature import canny
 from skimage.transform import hough_circle, hough_circle_peaks
 from scipy.ndimage import gaussian_filter
 import matplotlib.pyplot as plt
+from typing import List, Dict, Tuple
 
 # --------------------------
 # Utility / preprocessing
@@ -25,6 +26,15 @@ import matplotlib.pyplot as plt
 def asinh_stretch(img, scale=0.1):
     """Asinh stretch for astronomical dynamic-range compression."""
     return np.arcsinh(img * scale) / np.arcsinh(scale)
+
+def apply_clahe(img, clipLimit=2.0, tileGridSize=(8,8)):
+    """Apply CLAHE (adaptive histogram equalization) to a float image in [0,1].
+    Returns float image in [0,1]."""
+    # convert to 8-bit
+    img_u8 = np.clip((normalize01(img) * 255.0).astype(np.uint8), 0, 255)
+    clahe = cv2.createCLAHE(clipLimit=clipLimit, tileGridSize=tileGridSize)
+    res = clahe.apply(img_u8)
+    return res.astype(np.float32) / 255.0
 
 def normalize01(img):
     img_min, img_max = img.min(), img.max()
@@ -62,8 +72,12 @@ def generate_hough_accumulator(img_gray, radii_range=(10, 80, 2), canny_sigma=2.
     radii_range: (start, stop, step) in pixels
     Returns: accumulator map normalized to [0,1]
     """
-    # Edge detection using skimage Canny (works well on float images)
-    edges = canny(img_gray, sigma=canny_sigma)
+    raw_edges = canny(img_gray, sigma=canny_sigma)
+    edges_uint8 = (raw_edges.astype(np.uint8) * 255)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    edges_closed = cv2.morphologyEx(edges_uint8, cv2.MORPH_CLOSE, kernel)
+    edges_closed = cv2.dilate(edges_closed, kernel, iterations=1)
+    edges = (edges_closed > 0)
     hough_radii = np.arange(*radii_range)
     if len(hough_radii) == 0:
         raise ValueError("Empty radii range")
@@ -74,7 +88,51 @@ def generate_hough_accumulator(img_gray, radii_range=(10, 80, 2), canny_sigma=2.
     # Smooth and normalize
     acc_smooth = gaussian_filter(acc, sigma=2)
     acc_norm = normalize01(acc_smooth)
-    return acc_norm, edges
+    # also extract peaks (explicit (x,y,r) proposals) so we can build a full ring mask
+    try:
+        accums, cx, cy, radii = hough_circle_peaks(hough_res, hough_radii, total_num_peaks=12)
+        peaks: List[Dict[str, float]] = []
+        for a, x, y, r in zip(accums, cx, cy, radii):
+            peaks.append({"cx": float(x), "cy": float(y), "r": float(r), "score": float(a)})
+    except Exception:
+        peaks = []
+    return acc_norm, edges, peaks
+
+
+def build_ring_mask_from_peaks(img_gray: np.ndarray, peaks: List[Dict[str, float]], edges: np.ndarray,
+                               tol: int = 6, edge_frac_thresh: float = 0.02) -> np.ndarray:
+    """Given hough peaks, construct an annulus mask for each peak and fill gaps
+    using morphological closing/dilation. Select peaks whose annulus has sufficient
+    edge support (edge density > edge_frac_thresh)."""
+    h, w = img_gray.shape
+    ring_mask = np.zeros((h, w), dtype=np.uint8)
+    if len(peaks) == 0:
+        return ring_mask.astype(bool)
+
+    yy, xx = np.mgrid[0:h, 0:w]
+    for p in peaks:
+        cx, cy, r = p["cx"], p["cy"], p["r"]
+        # annulus mask
+        dist = np.hypot(xx - cx, yy - cy)
+        ann_mask = (dist >= (r - tol)) & (dist <= (r + tol))
+        ann_edges = np.logical_and(edges, ann_mask)
+        # edge support fraction
+        support = ann_edges.sum() / max(1.0, ann_mask.sum())
+        if support < edge_frac_thresh:
+            # not enough edge support -> skip
+            continue
+        # fill gaps: start from ann_edges, close and dilate to form continuous annulus
+        ann_u8 = (ann_edges.astype(np.uint8) * 255)
+        # small closing followed by larger dilation to join fragments
+        k1 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        k2 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+        filled = cv2.morphologyEx(ann_u8, cv2.MORPH_CLOSE, k1)
+        filled = cv2.dilate(filled, k2, iterations=1)
+        # optionally fill small holes (morphological closing twice)
+        filled = cv2.morphologyEx(filled, cv2.MORPH_CLOSE, k1)
+        ring_mask = np.logical_or(ring_mask.astype(bool), filled.astype(bool)).astype(np.uint8)
+
+    return ring_mask.astype(bool)
 
 # --------------------------
 # Contour extraction & arc fitting
@@ -320,13 +378,19 @@ def detect_arcs_pipeline(img_path, show_debug=False, output_path=None, params=No
 
     # Preprocess: dynamic stretch + background subtraction
     stretched = asinh_stretch(img_gray, scale=params.get("asinh_scale", 0.08))
+    stretched = apply_clahe(stretched, clipLimit=2.0, tileGridSize=(8, 8))
     preproc = subtract_background(stretched, method=params.get("bg_method", "median"),
                                   kernel_size=params.get("bg_kernel", 51))
 
     # Hough accumulator + edges
     radii_args = params.get("radii_range", (8, 80, 2))
-    hough_map, edges = generate_hough_accumulator(preproc, radii_range=radii_args,
-                                                  canny_sigma=params.get("canny_sigma", 2.0))
+    hough_map, edges, peaks = generate_hough_accumulator(preproc, radii_range=radii_args,
+                                                         canny_sigma=params.get("canny_sigma", 2.0))
+
+    # Build a full ring mask from hough peaks: annulus masks + morphological filling
+    ring_mask = build_ring_mask_from_peaks(preproc, peaks, edges,
+                                          tol=params.get("ring_tol", 6),
+                                          edge_frac_thresh=params.get("ring_edge_frac", 0.02))
 
     # Extract arc candidates
     candidates, centre = extract_arc_candidates(
@@ -344,6 +408,15 @@ def detect_arcs_pipeline(img_path, show_debug=False, output_path=None, params=No
 
     # Visual overlay
     overlay = draw_candidates_overlay(img_bgr, merged, debug_topk=params.get("topk", 6))
+
+    # Blend ring mask into overlay (green translucent fill) so entire ring is highlighted
+    if ring_mask is not None and ring_mask.sum() > 0:
+        color = np.zeros_like(overlay, dtype=np.uint8)
+        color[:] = (0, 220, 80)  # green-ish
+        mask3 = np.repeat(ring_mask[:, :, None], 3, axis=2)
+        # linear blend: overlay = alpha*color + (1-alpha)*overlay for mask pixels
+        alpha = 0.6
+        overlay = np.where(mask3, (overlay * (1 - alpha) + (color * alpha)).astype(np.uint8), overlay)
 
     if show_debug:
         show_debug_grid(img_gray, preproc, edges, hough_map, overlay)
