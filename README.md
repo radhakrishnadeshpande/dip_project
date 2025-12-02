@@ -25,7 +25,7 @@ dip_project/
 │   ├── run_abilation.py        # Script to run parameter sensitivity tests
 │   ├── graph_plot.py           # Generates plots/graphs from ablation data
 │   └── run_pipeline_org.py     # (Backup/Original version of pipeline)
-├── outputs/
+├── outputs/ https://drive.google.com/drive/folders/1npB5i4DHJS53sEfj8YLiTDGpPQbTbxIF?usp=sharing
 │   ├── run_default/            # Standard outputs from the main pipeline
 │   ├── exp_2/                  # Results from Experiment 2 configuration
 │   ├── ablations/              # CSV data and images from parameter tuning
