@@ -31,6 +31,7 @@ dip_project/
 │   ├── ablations/              # CSV data and images from parameter tuning
 │   └── experiment_results/     # Final compiled results for the report
 └── README.md
+```
 ## 📁 Outputs
 
 All output images, ablation datasets, and evaluation results are available here:
