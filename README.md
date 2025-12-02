@@ -10,6 +10,28 @@
 - Further Deep learning network??
 
 ---
+# Gravitational Lensing Arc Detection Pipeline
+
+A classical computer vision pipeline designed to detect and segment strong gravitational lensing arcs in astronomical images. This project utilizes image processing techniques including Adaptive Histogram Equalization (CLAHE), Hough Transforms, and radial candidate scoring to identify lensing artifacts without the need for deep learning.
+
+## 📂 Project Structure
+
+```text
+dip_project/
+├── python_files/
+│   ├── lens_arc_detector.py    # Core pipeline logic and classes
+│   ├── run_pipeline.py         # Main script to run detection on single images
+│   ├── run_all.py              # Batch processing script for entire datasets
+│   ├── run_abilation.py        # Script to run parameter sensitivity tests
+│   ├── graph_plot.py           # Generates plots/graphs from ablation data
+│   └── run_pipeline_org.py     # (Backup/Original version of pipeline)
+├── outputs/
+│   ├── run_default/            # Standard outputs from the main pipeline
+│   ├── exp_2/                  # Results from Experiment 2 configuration
+│   ├── ablations/              # CSV data and images from parameter tuning
+│   └── experiment_results/     # Final compiled results for the report
+└── README.md
+
 # **Possible Report Structure**
 
 ## 1. Introduction
